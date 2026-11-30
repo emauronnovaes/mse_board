@@ -3608,6 +3608,22 @@ async function loadState() {
             state.reuniaoSincronizada = true;
         }
 
+        // Programação: uma vez só, deixa nos indicadores (dashboards e
+        // estatísticas) apenas estas colunas — as outras ficam com a chave
+        // "Dashboard" desligada. O quadro/backlog não muda, e a chave de cada
+        // coluna continua funcionando depois pra ajustar à mão.
+        if (CURRENT_DEPARTMENT === 'programacao' && !carregamentoIncompleto && !state.indicadoresSoEquipeAplicado
+            && (state.people || []).length > 0 && getMemberRole(currentUserName) !== 'Observador') {
+            const ficam = ['damasio', 'mansano', 'vinicius', 'yudi', 'radar'];
+            const semAcento = n => (n || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+            const fica = p => ficam.some(nome => semAcento(p.name).includes(nome));
+            if (state.people.some(fica)) {
+                state.dashboardForaPessoas = state.people.filter(p => !p.isDone && !fica(p)).map(p => p.id);
+                state.indicadoresSoEquipeAplicado = true;
+                setTimeout(() => logAudit('Indicadores da Programação: ficaram só Damasio, Matheus Mansano, Vinicius, Yudi e Radar'), 0);
+            }
+        }
+
         isObserver = getMemberRole(currentUserName) === 'Observador';
         saveState();
     }
