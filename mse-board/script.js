@@ -6645,14 +6645,8 @@ async function updateCard(cardId, { personId, title, lines, color, priority, due
     card.title = title;
     card.color = color;
     card.priority = priority;
-    // Datas já gravadas só Admin altera; os demais podem apenas preencher o que falta
-    if (podeEditarDatas()) {
-        card.dueDate = dueDate;
-        card.startDate = startDate || null;
-    } else {
-        if (!card.dueDate) card.dueDate = dueDate;
-        if (!card.startDate) card.startDate = startDate || null;
-    }
+    card.dueDate = dueDate;
+    card.startDate = startDate || null;
     card.resumo = resumo || '';
     card.checklist = newChecklist;
     card.attachments = [...card.attachments, ...newAttachments];
@@ -10961,9 +10955,8 @@ function openCardModalForEdit(cardId) {
     document.getElementById('cardPriority').value = card.priority;
     document.getElementById('cardDueDate').value = card.dueDate || '';
     document.getElementById('cardStartDate').value = card.startDate || '';
-    // Datas já gravadas ficam travadas pra quem não é Admin
-    document.getElementById('cardDueDate').disabled = !!card.dueDate && !podeEditarDatas();
-    document.getElementById('cardStartDate').disabled = !!card.startDate && !podeEditarDatas();
+    document.getElementById('cardDueDate').disabled = false;
+    document.getElementById('cardStartDate').disabled = false;
     document.getElementById('cardDueDate').required = false;
     document.getElementById('cardStartDate').required = false;
     document.getElementById('cardResumo').value = card.resumo || '';
@@ -11619,12 +11612,7 @@ function preencherMoverPara(card) {
 // DATAS OBRIGATÓRIAS NA RAIA "FAZENDO"
 // ==========================================
 // Pra tarefa entrar em "Fazendo" ela precisa de início e término. Qualquer
-// pessoa pode PREENCHER as datas, mas depois de gravadas só Admin altera
-// (ver podeEditarDatas e o formulário de edição).
-
-function podeEditarDatas() {
-    return getMemberRole(currentUserName) === 'Admin';
-}
+// pessoa pode preencher e alterar as datas.
 
 // A coluna "Radar" guarda itens que ainda não são de ninguém: não pede data.
 function ehColunaRadar(personId) {
@@ -11644,9 +11632,7 @@ function exigeDatasParaFazendo(card, destinoRaia, destinoPessoa) {
 
 // Pop-up pedindo início e término. Só segue (aoConfirmar) com as duas
 // preenchidas e término não anterior ao início; cancelar deixa tudo como está.
-// Data que já existe fica travada pra quem não é Admin.
 function pedirDatasParaFazendo(card, aoConfirmar) {
-    const admin = podeEditarDatas();
     const modal = document.createElement('div');
     modal.className = 'modal';
     modal.style.display = 'flex';
@@ -11654,14 +11640,14 @@ function pedirDatasParaFazendo(card, aoConfirmar) {
     modal.innerHTML = `
         <div class="modal-content" style="max-width:420px;">
             <h3><i class="fa-solid fa-calendar-days"></i> Datas para ir a "Fazendo"</h3>
-            <p style="margin:8px 0 14px;">Informe o início e o término de <strong>${escapeHtml(card.title)}</strong>. Depois de salvas, só Admin consegue alterar.</p>
+            <p style="margin:8px 0 14px;">Informe o início e o término de <strong>${escapeHtml(card.title)}</strong>.</p>
             <div class="input-group">
                 <label for="datasFazendoInicio">Data de Início</label>
-                <input type="date" id="datasFazendoInicio" value="${card.startDate || ''}" ${card.startDate && !admin ? 'disabled' : ''}>
+                <input type="date" id="datasFazendoInicio" value="${card.startDate || ''}">
             </div>
             <div class="input-group">
                 <label for="datasFazendoFim">Data de Término</label>
-                <input type="date" id="datasFazendoFim" value="${card.dueDate || ''}" ${card.dueDate && !admin ? 'disabled' : ''}>
+                <input type="date" id="datasFazendoFim" value="${card.dueDate || ''}">
             </div>
             <div class="confirm-actions">
                 <button type="button" class="btn-secondary" data-datas-cancelar>Cancelar</button>

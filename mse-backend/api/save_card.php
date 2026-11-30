@@ -21,7 +21,7 @@ header('Access-Control-Allow-Headers: Content-Type, X-API-Key, X-Session-Token')
 header('Content-Type: application/json; charset=utf-8');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') exit;
-$emailDaSessao = requireSession();
+requireSession();
 
 $raw = file_get_contents('php://input');
 
@@ -163,22 +163,6 @@ try {
                 $st = $pdo->prepare("SELECT completed_at FROM cards WHERE id = :id AND department = :dept");
                 $st->execute(['id' => $c['id'], 'dept' => $dept]);
                 $fields['completed_at'] = $st->fetchColumn();
-            }
-        }
-    }
-
-    // Programação: data de início/término que já está gravada só um Admin do
-    // quadro altera. Quem não é Admin pode preencher a que estiver vazia, mas
-    // não troca a que já existe — a tela já travava isso, agora o servidor
-    // confere também (tela desatualizada ou navegador mexido não passam).
-    if ($before && $dept === 'programacao' && papelNoQuadro($pdo, $dept, $emailDaSessao) !== 'Admin') {
-        $st = $pdo->prepare("SELECT * FROM cards WHERE id = :id AND department = :dept");
-        $st->execute(['id' => $c['id'], 'dept' => $dept]);
-        $atual = $st->fetch(PDO::FETCH_ASSOC) ?: [];
-        foreach (['due_date', 'start_date'] as $col) {
-            $valor = $atual[$col] ?? null;
-            if (array_key_exists($col, $fields) && $valor !== null && $valor !== '' && $valor !== '0000-00-00') {
-                $fields[$col] = $valor;
             }
         }
     }
