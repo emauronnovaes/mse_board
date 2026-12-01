@@ -1225,6 +1225,177 @@ function alternarPessoaNosDashboards(personId, aparece) {
     renderBoard();
 }
 
+// ==========================================
+// RESPONSÁVEIS POR COLUNA (avisos dos cards da MIA)
+// Quem é marcado no sino da coluna recebe, quando chega card com a etiqueta
+// MIA nela, o aviso no Google Chat (mandado pela MIA, no e-mail da pessoa) e
+// um pop-up aqui no quadro. Fica no board_state:
+// state.responsaveisColunas[<id da coluna>] = [e-mails].
+// ==========================================
+function responsaveisDaColuna(personId) {
+    const mapa = state.responsaveisColunas || {};
+    return Array.isArray(mapa[personId]) ? mapa[personId].map(e => String(e).toLowerCase()) : [];
+}
+
+function ehCardDaMia(card) {
+    return (card.labelIds || []).some(id => {
+        if (id === 'label_mia' || String(id).indexOf('label_mia_') === 0) return true;
+        const etiqueta = (state.labels || []).find(l => l.id === id);
+        return !!(etiqueta && String(etiqueta.name || '').trim().toLowerCase() === 'mia');
+    });
+}
+
+function linhaDeResponsavel(email, marcado, podeEditar) {
+    return `
+        <label class="member-row resp-coluna-linha">
+            <span class="member-row-name user-list-identity">
+                <span class="resp-coluna-avatar"><img src="${getAvatarUrl(email, 40)}" alt="" class="user-list-avatar-img"></span>
+                <span class="user-list-text">
+                    <span class="user-list-name">${escapeHtml(deriveNameFromEmail(email))}</span>
+                    <span class="user-list-email">${escapeHtml(email)}</span>
+                </span>
+            </span>
+            <input type="checkbox" class="resp-coluna-check" value="${escapeHtml(email)}" ${marcado ? 'checked' : ''} ${podeEditar ? '' : 'disabled'}>
+        </label>`;
+}
+
+function abrirResponsaveisDaColuna(personId) {
+    const pessoa = (state.people || []).find(p => p.id === personId);
+    if (!pessoa) return;
+    const podeEditar = !isObserver;
+
+    let modal = document.getElementById('respColunaModal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'respColunaModal';
+        modal.className = 'modal';
+        document.body.appendChild(modal);
+        modal.addEventListener('click', e => { if (e.target === modal) modal.style.display = 'none'; });
+    }
+
+    const escolhidos = new Set(responsaveisDaColuna(personId));
+    const emails = new Set();
+    const juntar = u => { if (u && String(u).includes('@') && u !== BOOTSTRAP_ADMIN_EMAIL) emails.add(String(u).toLowerCase()); };
+    (state.knownUsers || []).forEach(juntar);
+    Object.keys(state.members || {}).forEach(juntar);
+    escolhidos.forEach(e => emails.add(e));
+    const lista = [...emails].sort((a, b) => deriveNameFromEmail(a).localeCompare(deriveNameFromEmail(b), 'pt-BR'));
+
+    modal.innerHTML = `
+        <div class="modal-content resp-coluna-modal">
+            <span class="close-btn" data-fechar>&times;</span>
+            <h3><i class="fa-solid fa-bell"></i> Responsáveis · ${escapeHtml(pessoa.name)}</h3>
+            <p class="settings-subtitle">Quando chegar um card com a etiqueta <b>MIA</b> nesta coluna, quem estiver marcado recebe o aviso no Google Chat (no e-mail da pessoa) e um pop-up aqui no quadro.</p>
+            <div class="members-list resp-coluna-lista">
+                ${lista.map(e => linhaDeResponsavel(e, escolhidos.has(e), podeEditar)).join('')
+                    || '<p class="resp-coluna-vazio">Ninguém entrou neste quadro ainda. Adicione o e-mail abaixo.</p>'}
+            </div>
+            ${podeEditar ? `
+            <form class="member-add-row resp-coluna-add">
+                <input type="email" placeholder="outro e-mail (nome@mse.com.br)">
+                <button type="submit" class="btn-secondary">Adicionar</button>
+            </form>
+            <div class="resp-coluna-acoes">
+                <button type="button" class="btn-secondary" data-fechar>Cancelar</button>
+                <button type="button" class="btn-primary" data-salvar>Salvar</button>
+            </div>` : '<p class="resp-coluna-vazio">Só quem não é Observador pode alterar.</p>'}
+        </div>`;
+
+    modal.querySelectorAll('[data-fechar]').forEach(b => b.addEventListener('click', () => { modal.style.display = 'none'; }));
+
+    const form = modal.querySelector('.resp-coluna-add');
+    if (form) {
+        form.addEventListener('submit', e => {
+            e.preventDefault();
+            const campo = form.querySelector('input');
+            const email = campo.value.trim().toLowerCase();
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showToast('Digite um e-mail válido.', 'error'); return; }
+            const listaEl = modal.querySelector('.resp-coluna-lista');
+            const existente = [...listaEl.querySelectorAll('.resp-coluna-check')].find(c => c.value === email);
+            if (existente) {
+                existente.checked = true;
+            } else {
+                const vazio = listaEl.querySelector('.resp-coluna-vazio');
+                if (vazio) vazio.remove();
+                listaEl.insertAdjacentHTML('afterbegin', linhaDeResponsavel(email, true, true));
+            }
+            campo.value = '';
+        });
+    }
+
+    const salvar = modal.querySelector('[data-salvar]');
+    if (salvar) {
+        salvar.addEventListener('click', () => {
+            const marcados = [...modal.querySelectorAll('.resp-coluna-check:checked')].map(c => c.value);
+            const mapa = Object.assign({}, state.responsaveisColunas || {});
+            if (marcados.length) mapa[personId] = marcados; else delete mapa[personId];
+            state.responsaveisColunas = mapa;
+            logAudit(`Responsáveis da coluna "${pessoa.name}" (avisos da MIA): ${marcados.length ? marcados.join(', ') : 'nenhum'}`);
+            saveState();
+            modal.style.display = 'none';
+            showToast(marcados.length
+                ? `${marcados.length} responsável(is) na coluna ${escapeHtml(pessoa.name)}.`
+                : `A coluna ${escapeHtml(pessoa.name)} ficou sem responsáveis.`, 'success');
+            renderBoard();
+        });
+    }
+
+    modal.style.display = 'flex';
+}
+
+// Cards da MIA que acabaram de chegar (criados ou movidos) numa coluna em que
+// quem está com o quadro aberto é responsável.
+function cardsDaMiaQueChegaram(antigos, novos) {
+    const eu = String(currentUserName || '').toLowerCase();
+    if (!eu || !state.responsaveisColunas) return [];
+    const colunaAntes = new Map((antigos || []).map(c => [c.id, c.personId]));
+    return (novos || []).filter(c => !c.archived
+        && colunaAntes.get(c.id) !== c.personId
+        && ehCardDaMia(c)
+        && responsaveisDaColuna(c.personId).includes(eu));
+}
+
+let cardsDaMiaNoPopup = [];
+function mostrarPopupDeCardDaMia(cards) {
+    cardsDaMiaNoPopup = cardsDaMiaNoPopup.concat(cards.filter(c => !cardsDaMiaNoPopup.some(x => x.id === c.id)));
+    let modal = document.getElementById('miaChegouModal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'miaChegouModal';
+        modal.className = 'modal';
+        document.body.appendChild(modal);
+    }
+    const fechar = () => { modal.style.display = 'none'; cardsDaMiaNoPopup = []; };
+    const qtd = cardsDaMiaNoPopup.length;
+    modal.innerHTML = `
+        <div class="modal-content mia-chegou-modal">
+            <span class="close-btn" data-fechar>&times;</span>
+            <h3><i class="fa-solid fa-robot"></i> ${qtd > 1 ? qtd + ' cards novos da MIA' : 'Card novo da MIA'}</h3>
+            <p class="settings-subtitle">Chegou em coluna em que você é responsável.</p>
+            <div class="mia-chegou-lista">
+                ${cardsDaMiaNoPopup.map(c => {
+                    const coluna = (state.people || []).find(p => p.id === c.personId);
+                    return `
+                    <div class="mia-chegou-item">
+                        <div class="mia-chegou-texto">
+                            <strong>${escapeHtml(c.title || '(sem título)')}</strong>
+                            <span>${escapeHtml(coluna ? coluna.name : '')}</span>
+                        </div>
+                        <button type="button" class="btn-primary" data-abrir="${escapeHtml(c.id)}">Abrir</button>
+                    </div>`;
+                }).join('')}
+            </div>
+            <div class="resp-coluna-acoes"><button type="button" class="btn-secondary" data-fechar>Ok</button></div>
+        </div>`;
+    modal.querySelectorAll('[data-fechar]').forEach(b => b.addEventListener('click', fechar));
+    modal.querySelectorAll('[data-abrir]').forEach(b => b.addEventListener('click', () => {
+        const id = b.dataset.abrir;
+        fechar();
+        openViewModal(id);
+    }));
+    modal.style.display = 'flex';
+}
+
 function getPendencias() {
     return (state.cards || []).filter(card => {
         if (card.archived) return false;
@@ -3403,6 +3574,10 @@ async function refreshBoardFromServer() {
             }
         });
 
+        if (freshBlob && freshBlob.responsaveisColunas && typeof freshBlob.responsaveisColunas === 'object') {
+            state.responsaveisColunas = freshBlob.responsaveisColunas;
+        }
+
         const changed =
             JSON.stringify(freshPeople) !== JSON.stringify(state.people) ||
             JSON.stringify(mergedCards) !== JSON.stringify(state.cards);
@@ -3410,6 +3585,7 @@ async function refreshBoardFromServer() {
         if (changed) {
             const oldSuggestionIds = new Set(state.cards.filter(c => c.personId === 'suggestions').map(c => c.id));
             const newSuggestionCards = mergedCards.filter(c => c.personId === 'suggestions' && !oldSuggestionIds.has(c.id));
+            const cardsDaMiaNovos = cardsDaMiaQueChegaram(state.cards, mergedCards);
 
             state.people = freshPeople;
             state.cards = mergedCards;
@@ -3421,6 +3597,7 @@ async function refreshBoardFromServer() {
             if (newSuggestionCards.length > 0) {
                 showToast(`<i class="fa-solid fa-lightbulb"></i> ${newSuggestionCards.length} nova(s) sugestão(ões) de melhoria recebida(s)!`, 'success');
             }
+            if (cardsDaMiaNovos.length > 0) mostrarPopupDeCardDaMia(cardsDaMiaNovos);
         }
 
         if (freshBlob && Array.isArray(freshBlob.messages)) {
@@ -9285,6 +9462,14 @@ function buildColumn(person) {
             <i class="fa-solid fa-crosshairs"></i><span class="column-foco-btn-texto">Focar</span>
         </button>`;
 
+    const qtdResp = isDone ? 0 : responsaveisDaColuna(personId).length;
+    const respBtn = isDone ? '' :
+        `<button class="column-foco-btn column-resp-btn${qtdResp ? ' tem-resp' : ''}"
+                 title="Responsáveis: quem recebe o aviso quando chega card da MIA nesta coluna${qtdResp ? ' (' + qtdResp + ')' : ''}"
+                 onclick="event.stopPropagation(); abrirResponsaveisDaColuna('${personId}')">
+            <i class="fa-solid fa-bell"></i>${qtdResp ? `<span>${qtdResp}</span>` : ''}
+        </button>`;
+
     const noDash = !isDone && pessoaApareceNosDashboards(personId);
     const dashChave = isDone ? '' : `
         <label class="column-dash-toggle${noDash ? ' is-on' : ''}" onclick="event.stopPropagation();"
@@ -9331,6 +9516,7 @@ function buildColumn(person) {
             ${headerClickable}
             <div class="column-header-actions">
                 ${dashChave}
+                ${respBtn}
                 ${focoBtn}
                 ${isDone ? botaoFiltroDeRaia(personId, person.name) : ''}
                 <span class="card-count" id="count_${personId}">0</span>
