@@ -1355,6 +1355,45 @@ function cardsDaMiaQueChegaram(antigos, novos) {
         && responsaveisDaColuna(c.personId).includes(eu));
 }
 
+// Quem não estava com o quadro aberto quando o card chegou também vê o pop-up:
+// ao abrir o quadro, aparecem os cards da MIA dos últimos 7 dias, em A Fazer,
+// nas colunas em que a pessoa é responsável e que ela ainda não viu (neste navegador).
+const CARDS_DA_MIA_JANELA_MS = 7 * 24 * 60 * 60 * 1000;
+function chaveCardsDaMiaVistos() {
+    return 'mse_mia_vistos_' + String(currentUserName || '').toLowerCase();
+}
+function cardsDaMiaVistos() {
+    try {
+        const lista = JSON.parse(localStorage.getItem(chaveCardsDaMiaVistos()) || '[]');
+        return new Set(Array.isArray(lista) ? lista : []);
+    } catch (e) {
+        return new Set();
+    }
+}
+function marcarCardsDaMiaVistos(ids) {
+    try {
+        const vistos = [...cardsDaMiaVistos()];
+        ids.forEach(id => { if (!vistos.includes(id)) vistos.push(id); });
+        localStorage.setItem(chaveCardsDaMiaVistos(), JSON.stringify(vistos.slice(-500)));
+    } catch (e) { /* sem armazenamento: o pop-up só aparece ao vivo */ }
+}
+function cardsDaMiaPendentes() {
+    const eu = String(currentUserName || '').toLowerCase();
+    if (!eu || !state.responsaveisColunas) return [];
+    const vistos = cardsDaMiaVistos();
+    const desde = Date.now() - CARDS_DA_MIA_JANELA_MS;
+    return (state.cards || []).filter(c => !c.archived
+        && (c.status || 'todo') === 'todo'
+        && (Number(c.createdAt) || 0) >= desde
+        && !vistos.has(c.id)
+        && ehCardDaMia(c)
+        && responsaveisDaColuna(c.personId).includes(eu));
+}
+function mostrarCardsDaMiaPendentes() {
+    const pendentes = cardsDaMiaPendentes();
+    if (pendentes.length > 0) mostrarPopupDeCardDaMia(pendentes);
+}
+
 let cardsDaMiaNoPopup = [];
 function mostrarPopupDeCardDaMia(cards) {
     cardsDaMiaNoPopup = cardsDaMiaNoPopup.concat(cards.filter(c => !cardsDaMiaNoPopup.some(x => x.id === c.id)));
@@ -1365,7 +1404,7 @@ function mostrarPopupDeCardDaMia(cards) {
         modal.className = 'modal';
         document.body.appendChild(modal);
     }
-    const fechar = () => { modal.style.display = 'none'; cardsDaMiaNoPopup = []; };
+    const fechar = () => { marcarCardsDaMiaVistos(cardsDaMiaNoPopup.map(c => c.id)); modal.style.display = 'none'; cardsDaMiaNoPopup = []; };
     const qtd = cardsDaMiaNoPopup.length;
     modal.innerHTML = `
         <div class="modal-content mia-chegou-modal">
@@ -3020,6 +3059,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         renderBoard();
         startAutoRefresh();
         abrirPedidoDaUrlDeReunioes();
+        if (!isAnyModalOpen()) mostrarCardsDaMiaPendentes(); // cards da MIA que chegaram enquanto a pessoa estava fora
 
         updateDueAlertsBadge();
         const dueAlerts = computeDueAlerts();
